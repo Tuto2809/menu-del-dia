@@ -2,7 +2,6 @@
 import { forwardRef, useLayoutEffect, useRef, useState } from 'react';
 import { ALLERGENS } from '@/lib/allergens';
 import { LABELS, formatPrice, formatSheetDate } from '@/lib/i18n';
-import { VineA4 } from './Vine';
 import { COURSES, dishName, type Brand, type Dish, type Lang, type Menu } from '@/lib/types';
 
 interface Props {
@@ -122,17 +121,27 @@ const TalamancaSheet = forwardRef<HTMLDivElement, Props>(function TalamancaSheet
 });
 
 
-const BRASA_TXT: Record<Lang, { or: string; coffee: string; drinks: string }> = {
-  es: { or: 'O', coffee: 'Café o postre', drinks: 'Bebidas aparte' },
-  ca: { or: 'O', coffee: 'Cafè o postres', drinks: 'Begudes a part' },
-  en: { or: 'Or', coffee: 'Coffee or dessert', drinks: 'Drinks not included' },
-  de: { or: 'Oder', coffee: 'Kaffee oder Dessert', drinks: 'Getränke extra' },
-} as Record<Lang, { or: string; coffee: string; drinks: string }>;
+const BRASA_TXT: Record<string, { coffee: string; vat: string; drinks: string }> = {
+  es: { coffee: 'Postre o café', vat: '(IVA incluido)', drinks: 'Bebida aparte' },
+  ca: { coffee: 'Postres o cafè', vat: '(IVA inclòs)', drinks: 'Beguda a part' },
+  en: { coffee: 'Dessert or coffee', vat: '(VAT included)', drinks: 'Drinks not included' },
+  de: { coffee: 'Dessert oder Kaffee', vat: '(inkl. MwSt.)', drinks: 'Getränke extra' },
+};
+
+/** Separador de La Brasa: línea fina con un punto en cada extremo y un rombo en el centro. */
+function BrSep({ w }: { w: string }) {
+  return (
+    <div className="br-sep" style={{ width: w }} aria-hidden="true">
+      <i className="br-dot" /><span className="br-line-l" /><i className="br-diamond" /><span className="br-line-l" /><i className="br-dot" />
+    </div>
+  );
+}
 
 /**
- * Hoja A4 de La Brasa, como su menú en papel: logo, platos en mayúsculas separados por «O»,
- * líneas entre primeros y segundos, «Café o postre», precio con IVA, «Bebidas aparte»
- * y una rama de parra en la esquina inferior izquierda.
+ * Hoja A4 de La Brasa, igual que su menú impreso: papel crema con ramas de hojas en acuarela
+ * (esquina superior derecha e inferior izquierda), «Restaurante Jardín» + logo, «MENÚ / DEL DIA»
+ * en serif grande, separadores con rombo, platos en mayúsculas y al pie «Postre o café»,
+ * precio, «(IVA incluido)» y «Bebida aparte».
  */
 const BrasaSheet = forwardRef<HTMLDivElement, Props>(function BrasaSheet({ menu, dishes, showAllergens = true, brand }, ref) {
   const langs: Lang[] = menu.languages.length ? menu.languages : ['es'];
@@ -150,65 +159,71 @@ const BrasaSheet = forwardRef<HTMLDivElement, Props>(function BrasaSheet({ menu,
   }, [k, fitKey]);
   const px = (n: number) => `${Math.round(n * k * 10) / 10}px`;
 
-  const group = (c: 'primero' | 'segundo' | 'postre') => {
+  const group = (c: 'primero' | 'segundo' | 'postre', gap: number) => {
     const items = menu.items.filter((i) => i.course === c).sort((a, b) => a.position - b.position);
-    return items.map((it, idx) => {
-      const d = dishes.get(it.dish_id);
-      if (!d) return null;
-      const trans = others.map((l) => dishName(d, l)).filter(Boolean) as string[];
-      return (
-        <div key={it.dish_id + idx}>
-          {idx > 0 && <div className="br-or" style={{ fontSize: px(21), margin: `${px(9)} 0` }}>{T.or}</div>}
-          <div className="br-dish" style={{ fontSize: px(22) }}>
-            {dishName(d, main) ?? d.name_es}
-            {showAllergens && d.allergens.length > 0 && (
-              <sup className="alg" style={{ fontSize: px(10) }}>{[...d.allergens].sort((a, b) => a - b).join(' ')}</sup>
-            )}
-          </div>
-          {trans.length > 0 && <div className="br-sub" style={{ fontSize: px(14), marginTop: px(2) }}>{trans.join(' · ')}</div>}
-        </div>
-      );
-    });
+    return (
+      <div className="br-group" style={{ gap: px(gap) }}>
+        {items.map((it, idx) => {
+          const d = dishes.get(it.dish_id);
+          if (!d) return null;
+          const trans = others.map((l) => dishName(d, l)).filter(Boolean) as string[];
+          return (
+            <div key={it.dish_id + idx}>
+              <div className="br-dish" style={{ fontSize: px(28) }}>
+                {dishName(d, main) ?? d.name_es}
+                {showAllergens && d.allergens.length > 0 && (
+                  <sup className="alg" style={{ fontSize: px(10) }}>{[...d.allergens].sort((a, b) => a - b).join(' ')}</sup>
+                )}
+              </div>
+              {trans.length > 0 && <div className="br-sub" style={{ fontSize: px(14), marginTop: px(1) }}>{trans.join(' · ')}</div>}
+            </div>
+          );
+        })}
+      </div>
+    );
   };
   const postres = menu.items.filter((i) => i.course === 'postre');
+  const nSeg = menu.items.filter((i) => i.course === 'segundo').length;
+  const price = menu.price.toFixed(2).replace('.', ',');
 
   return (
     <div ref={ref} className="sheet brasa">
-      <VineA4 />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="br-bg" src="/logos/la-brasa-fondo.jpg" alt="" />
       <div ref={contentRef} className="br-content">
+        <div className="br-kicker" style={{ fontSize: px(9) }}>Restaurante Jardín</div>
         {brand?.logo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={brand.logo} alt={brand.name} style={{ width: px(330) }} />
+          <img src={brand.logo} alt={brand.name} style={{ width: px(122), marginTop: px(1) }} />
         ) : (
-          <div className="br-title" style={{ fontSize: px(46) }}>{brand?.name ?? 'La Brasa'}</div>
+          <div className="br-title" style={{ fontSize: px(30) }}>{brand?.name ?? 'La Brasa'}</div>
         )}
-        <div className="br-rule" style={{ width: '76%', margin: `${px(30)} 0 ${px(46)}` }} />
-        {group('primero')}
-        <div className="br-rule" style={{ width: '88%', margin: `${px(30)} 0 ${px(22)}` }} />
-        {group('segundo')}
-        <div className="br-rule" style={{ width: '92%', margin: `${px(30)} 0 ${px(46)}` }} />
-        {postres.length > 0 ? (
-          <>
-            {group('postre')}
-            <div className="br-or" style={{ fontSize: px(21), margin: `${px(9)} 0` }}>{T.or}</div>
-            <div className="br-line" style={{ fontSize: px(22) }}>{T.coffee.split(' ')[0]}</div>
-          </>
-        ) : (
-          <div className="br-line" style={{ fontSize: px(22) }}>
-            {T.coffee}
-            {others.length > 0 && <div className="br-sub" style={{ fontSize: px(14) }}>{others.map((l) => (BRASA_TXT[l] ?? BRASA_TXT.es).coffee).join(' · ')}</div>}
-          </div>
-        )}
-        <div className="br-line" style={{ fontSize: px(22), marginTop: px(26) }}>
-          {formatPrice(menu.price, main)} ({LABELS[main].vat})
+        <div className="br-menu" style={{ fontSize: px(74), marginTop: px(14) }}>MENÚ</div>
+        <div className="br-deldia" style={{ fontSize: px(25), marginTop: px(8) }}>DEL DIA</div>
+
+        <div style={{ height: px(26) }} />
+        <BrSep w={px(340)} />
+        <div style={{ height: px(34) }} />
+        {group('primero', 10)}
+        <div style={{ height: px(42) }} />
+        <BrSep w={px(340)} />
+        <div style={{ height: px(36) }} />
+        {group('segundo', nSeg <= 2 ? 34 : 10)}
+        <div style={{ height: px(30) }} />
+        <BrSep w={px(340)} />
+        <div style={{ height: px(40) }} />
+
+        {postres.length > 0 && <>{group('postre', 10)}<div style={{ height: px(12) }} /></>}
+        <div className="br-line" style={{ fontSize: px(25) }}>
+          {postres.length > 0 ? T.coffee.replace(/^\S+\s/, '') : T.coffee}
+          {others.length > 0 && <div className="br-sub" style={{ fontSize: px(13) }}>{others.map((l) => (BRASA_TXT[l] ?? BRASA_TXT.es).coffee).join(' · ')}</div>}
         </div>
-        <div className="br-line" style={{ fontSize: px(22), marginTop: px(26) }}>
-          {T.drinks}
-          {others.length > 0 && <div className="br-sub" style={{ fontSize: px(14) }}>{others.map((l) => (BRASA_TXT[l] ?? BRASA_TXT.es).drinks).join(' · ')}</div>}
-        </div>
-        {menu.notes && <div className="br-line" style={{ fontSize: px(18), marginTop: px(22), textTransform: 'none' }}>{menu.notes}</div>}
+        <div className="br-line" style={{ fontSize: px(25), marginTop: px(8) }}>{price}</div>
+        <div className="br-line" style={{ fontSize: px(22), marginTop: px(6) }}>{langs.map((l) => (BRASA_TXT[l] ?? BRASA_TXT.es).vat).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}</div>
+        <div className="br-line" style={{ fontSize: px(16), marginTop: px(10) }}>{langs.map((l) => (BRASA_TXT[l] ?? BRASA_TXT.es).drinks).join(' / ')}</div>
+        {menu.notes && <div className="br-line" style={{ fontSize: px(16), marginTop: px(18), textTransform: 'none' }}>{menu.notes}</div>}
         {showAllergens && usedAllergens.size > 0 && (
-          <div className="sheet-legend br-legend" style={{ fontSize: px(10.5), marginTop: px(30) }}>
+          <div className="sheet-legend br-legend" style={{ fontSize: px(10), marginTop: px(26) }}>
             <b>{langs.map((l) => LABELS[l].allergens).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}:</b>{' '}
             {ALLERGENS.filter((a) => usedAllergens.has(a.id))
               .map((a) => `${a.id} ${langs.map((l) => a.names[l]).filter((v, i, arr) => arr.indexOf(v) === i).join('/')}`)
